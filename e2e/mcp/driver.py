@@ -53,8 +53,8 @@ def write_config(ip, key, peer, pwhash):
     os.makedirs(os.path.join(d, "peers"), exist_ok=True)
     with open(os.path.join(d, "RustDesk2.toml"), "w") as f:
         f.write("[options]\n"
-                f"custom-rendezvous-server = '{ip}:31116'\n"
-                f"relay-server = '{ip}:31117'\n"
+                f"custom-rendezvous-server = '{ip}:31216'\n"
+                f"relay-server = '{ip}:31217'\n"
                 f"key = '{key}'\n"
                 "enable-lan-discovery = 'N'\n")
     with open(os.path.join(d, "RustDesk_local.toml"), "w") as f:
