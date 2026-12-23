@@ -318,6 +318,11 @@ jobs:
         shell: bash
         run: bash .github/patches/apply_flutter_3.44_source_patches.sh
 
+      - name: Disable Flutter tool analytics
+        working-directory: flutter
+        shell: bash
+        run: flutter config --no-analytics
+
       - name: Get Flutter packages (lockfile enforced)
         # `flutter pub get`, not `flutter packages pub get`: that one only forwards to `dart pub`.
         working-directory: flutter
