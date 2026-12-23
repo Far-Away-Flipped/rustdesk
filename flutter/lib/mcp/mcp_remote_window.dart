@@ -40,7 +40,6 @@ Future<dynamic> handleMcpWindowCall(
         for (final id in args['cancelled_requests'] as List) {
           ffi.dialogManager.dismissByTag('mcp-agent-control-$id');
         }
-        ffi.ffiModel.mcpPendingStatus = null;
         ffi.ffiModel.refreshAgentControl();
       }
       return true;

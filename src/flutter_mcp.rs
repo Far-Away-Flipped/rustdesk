@@ -27,7 +27,7 @@ const MAX_SCREENSHOTS: usize = 4;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
-/// Whether the MCP server is listening in this process. Every hook in existing
+/// Whether the MCP server was started in this process. Every hook in existing
 /// code checks this first, so with the server off each path is the one it was
 /// before, at the cost of this load.
 pub fn enabled() -> bool {
@@ -47,8 +47,7 @@ lazy_static::lazy_static! {
 
 #[derive(Default)]
 pub struct ConnectionInput {
-    /// Made on first use, so a connection the MCP server never asks about has
-    /// none.
+    /// Made on first use: none is made while the server is off.
     id: OnceLock<SessionID>,
     pub(crate) creator_session: OnceLock<SessionID>,
     owner: RwLock<InputOwner>,
