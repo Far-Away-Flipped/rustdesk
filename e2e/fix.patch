@@ -1,0 +1,62 @@
+From 525602ba43eea7f61f0ff503315d8c4a6a95501e Mon Sep 17 00:00:00 2001
+From: RustDesk <71636191+rustdesk@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 16:36:32 +0800
+Subject: [PATCH] fix(macos): let a replacement VirtualInput take over the held
+ modifiers
+
+RustDesk replaces its VirtualInput whenever a connection arrives. The new
+one started with nothing held, so with a modifier down in a running session
+the following keys were stamped as unmodified until the modifier was pressed
+again. held_modifiers() and set_held_modifiers() let the application hand
+the record over to the new input.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01JAxkkkfvhEPKVg85ZHovfs
+---
+ src/macos/simulate.rs | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/src/macos/simulate.rs b/src/macos/simulate.rs
+index 3d41ac9..6e35eae 100644
+--- a/src/macos/simulate.rs
++++ b/src/macos/simulate.rs
+@@ -475,6 +475,18 @@ impl VirtualInput {
+         }
+     }
+ 
++    // The modifier keys this input has pressed and not released. An application that replaces
++    // its `VirtualInput` while a modifier is down passes this to the new one with
++    // `set_held_modifiers`: the key is still down, and without the record the new input would
++    // stamp the following keys as unmodified.
++    pub fn held_modifiers(&self) -> u64 {
++        self.held_modifiers.load(Ordering::Relaxed)
++    }
++
++    pub fn set_held_modifiers(&self, held: u64) {
++        self.held_modifiers.store(held, Ordering::Relaxed);
++    }
++
+     pub fn simulate(&self, event_type: &EventType) -> Result<(), SimulateError> {
+         unsafe {
+             if let Some(cg_event) = convert_native_with_source(event_type, self.source.clone()) {
+@@ -691,4 +703,17 @@ mod tests {
+         );
+         assert_eq!(flags, CAPS_LOCK | SYSTEM_EVENT_FLAG);
+     }
++
++    #[test]
++    fn held_modifiers_carry_over_to_a_new_input() {
++        let old = virtual_input();
++        stamped(&old, &EventType::KeyPress(crate::Key::ShiftLeft), 0);
++        let input = virtual_input();
++        input.set_held_modifiers(old.held_modifiers());
++        let flags = stamped(&input, &EventType::KeyPress(crate::Key::KeyA), 0);
++        assert_eq!(flags & (SHIFT | LEFT_SHIFT), SHIFT | LEFT_SHIFT);
++        stamped(&input, &EventType::KeyRelease(crate::Key::ShiftLeft), SHIFT);
++        let flags = stamped(&input, &EventType::KeyPress(crate::Key::KeyA), SHIFT);
++        assert_eq!(flags & (SHIFT | LEFT_SHIFT), 0);
++    }
+ }
+-- 
+2.50.1 (Apple Git-155)
+

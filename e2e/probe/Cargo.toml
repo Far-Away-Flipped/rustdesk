@@ -6,4 +6,7 @@ edition = "2021"
 [dependencies]
 rdev = { path = "../../rdev-src" }
 
+[features]
+carry = []
+
 [workspace]

@@ -2,7 +2,7 @@
 set -u
 sw_vers; mkdir -p /tmp/probe out
 swiftc -O -o /tmp/probe/sink e2e/Sink.swift || exit 1
-for v in base pr; do
+for v in pr fix; do
   rm -f /tmp/probe/sink.log
   /tmp/probe/sink & s=$!
   sleep 4

@@ -43,6 +43,16 @@ impl Host {
     fn vi() -> VirtualInput {
         VirtualInput::new(CGEventSourceStateID::CombinedSessionState, CGEventTapLocation::Session).unwrap()
     }
+    #[cfg(feature = "carry")]
+    fn reset(&mut self) {
+        let held = self.vi.held_modifiers();
+        self.vi = Self::vi();
+        self.vi.set_held_modifiers(held);
+    }
+    #[cfg(not(feature = "carry"))]
+    fn reset(&mut self) {
+        self.vi = Self::vi();
+    }
     fn new() -> Self {
         Self { vi: Self::vi(), src: unsafe { CGEventSourceCreate(0) }, x: 500., y: 400. }
     }
@@ -145,7 +155,14 @@ fn main() {
         }
         // Another connection resets the input state while Cmd is held.
         h.clean(); mark(&format!("RESET-WHILE-HELD {i} want=cmd"));
-        h.key(CMD, true); ms(60); h.vi = Host::vi(); ms(20); h.tap(C); h.key(CMD, false);
+        h.key(CMD, true); ms(60); h.reset(); ms(20); h.tap(C); h.key(CMD, false);
+        h.clean(); mark(&format!("RESET-WHILE-SHIFT-HELD {i} want=shift"));
+        h.key(SHIFT, true); ms(60); h.reset(); ms(20); h.tap(C); h.key(SHIFT, false);
+        // The modifier is released through the new input, then a key.
+        h.clean(); mark(&format!("RESET-THEN-RELEASE {i} want=none"));
+        h.key(CMD, true); ms(60); h.reset(); ms(20); h.key(CMD, false); h.tap(C);
+        h.clean(); mark(&format!("RESET-NOTHING-HELD {i} want=none"));
+        h.reset(); ms(20); h.tap(C);
     }
     // Flags of ordinary keys, alone and with one modifier: base and PR must agree.
     let keys: Vec<u16> = vec![0, 1, 8, 18, 24, 27, 36, 48, 49, 51, 65, 67, 69, 71, 75, 76, 78, 82, 83, 91, 92,

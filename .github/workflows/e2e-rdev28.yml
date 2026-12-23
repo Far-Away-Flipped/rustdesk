@@ -23,9 +23,11 @@ jobs:
           git clone -q https://github.com/rustdesk-org/rdev rdev-src
           git -C rdev-src fetch -q origin pull/28/head
           git -C rdev-src checkout -q bfb285414f04be94a98063e645c334a9966758ea
-          (cd e2e/probe && cargo build -q 2>/dev/null && cp target/debug/probe ../../probe-base)
           git -C rdev-src -c user.name=t -c user.email=t@example.invalid merge -q --no-edit 27f9515eef3037494022d57f1c9d436d213fe39b
           (cd e2e/probe && cargo build -q 2>/dev/null && cp target/debug/probe ../../probe-pr)
+          git -C rdev-src apply "$PWD/e2e/fix.patch"
+          git -C rdev-src diff --stat
+          (cd e2e/probe && cargo build -q --features carry 2>/dev/null && cp target/debug/probe ../../probe-fix)
       - run: bash e2e/run.sh
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

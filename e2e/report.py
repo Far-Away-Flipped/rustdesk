@@ -2,7 +2,7 @@ import collections, re, sys
 SW = {}
 MOD = {"cmd": 0x100000, "shift": 0x20000, "option": 0x80000, "ctrl": 0x40000, "fn": 0x800000}
 def names(f): return "+".join(k for k, v in MOD.items() if f & v) or "none"
-for v in ("base", "pr"):
+for v in ("pr", "fix"):
     res, cur, sweep = collections.OrderedDict(), None, collections.OrderedDict()
     src = "APP"
     notes = collections.Counter()
@@ -25,7 +25,7 @@ for v in ("base", "pr"):
         print(f"  {name:45} {dict(collections.Counter(' , '.join(r) for r in runs.values()))}")
     for n, c in notes.most_common(6): print("   note", c, n)
     SW[v] = sweep
-b, p = SW["base"], SW["pr"]
+b, p = SW["pr"], SW["fix"]
 diff = [(k, b.get(k), p.get(k)) for k in b if b.get(k) != p.get(k)]
-print(f"\n=== sweep: {len(b)} base / {len(p)} pr combinations, {len(diff)} differ")
+print(f"\n=== sweep: {len(b)} pr / {len(p)} fix combinations, {len(diff)} differ")
 for d in diff[:80]: print("  ", *d)
