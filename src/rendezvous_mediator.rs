@@ -1217,6 +1217,7 @@ impl RendezvousMediator {
             return Ok(());
         }
         log::debug!("Punch tcp hole to {:?}", peer_addr);
+        let controller_first = controller_first_punch();
         let mut socket = {
             let socket = connect_tcp(&*self.host, CONNECT_TIMEOUT).await?;
             let local_addr = socket.local_addr();
@@ -1224,7 +1225,13 @@ impl RendezvousMediator {
             // Awaited rather than spawned so the mapping exists before `PunchHoleSent` goes out;
             // `local_addr` itself is shared, not exclusive - every socket here binds it with the
             // reuse flags `new_socket` sets.
-            allow_err!(socket_client::connect_tcp_local(peer_addr, Some(local_addr), 30).await);
+            // With `enable-controller-first-punch` the poke is left out, not moved behind the
+            // wait: an attempt this short that crosses the controller's SYN is dropped before
+            // the handshake it started is finished, and the RST or FIN that follows cuts the
+            // controller off.
+            if !controller_first {
+                allow_err!(socket_client::connect_tcp_local(peer_addr, Some(local_addr), 30).await);
+            }
             socket
         };
         let mut msg_out = Message::new();
@@ -1283,6 +1290,9 @@ impl RendezvousMediator {
                 socket.send_to(&data, addr).await.ok();
             }
         });
+        if controller_first_punch() {
+            tokio::time::sleep(CONTROLLER_FIRST_PUNCH_DELAY).await;
+        }
         udp_nat_listen(
             socket_cloned.clone(),
             peer_addr,
@@ -1588,6 +1598,24 @@ const PUNCH_MAX_INTERVAL: f32 = 2.0;
 /// add. That leaves the deadline, and this much past it lets a crossing begun just before it
 /// complete; Windows gives a SYN up at about 21s anyway.
 const PUNCH_GRACE: u64 = 3000;
+/// Well past the few tens of ms hbbs and the controller need to act on `PunchHoleSent`, also with
+/// a rendezvous server far away, and short enough that the first punch, `PUNCH_INTERVAL` after it,
+/// lands inside the one-second window the controller gives a peer that has failed it before.
+const CONTROLLER_FIRST_PUNCH_DELAY: Duration = Duration::from_millis(300);
+
+/// `enable-controller-first-punch`: for a device whose controller sits behind a gateway that
+/// drops a flow pair in both directions once an unsolicited packet has reached it. Our poke and
+/// our first UDP probe are such a packet, and so is any punch that leaves before the controller
+/// has dialled. With it on, nothing goes to the controller for `CONTROLLER_FIRST_PUNCH_DELAY`
+/// after `PunchHoleSent`. The controller dials as soon as hbbs relays that; our first punch
+/// then follows its SYN through the gateway, opens our own NAT, and completes as a
+/// simultaneous open.
+fn controller_first_punch() -> bool {
+    option2bool(
+        OPTION_ENABLE_CONTROLLER_FIRST_PUNCH,
+        &Config::get_option(OPTION_ENABLE_CONTROLLER_FIRST_PUNCH),
+    )
+}
 
 /// The punch above leaves before hbbs has told the controller where to dial, so it is never in
 /// flight at the same time as the controller's SYN: it opens our NAT, meets nothing, and a gateway
@@ -1622,6 +1650,11 @@ async fn punch_tcp_until_connected(
             None
         }
     };
+    // After the listener, not before the call: a controller's SYN that our NAT lets in during
+    // the wait has to find the listener, not a closed port.
+    if controller_first_punch() {
+        tokio::time::sleep(CONTROLLER_FIRST_PUNCH_DELAY).await;
+    }
     // Bounds both halves: the punch keeps the mapping open only while the accept is still
     // willing to take a connection through it.
     let until = Instant::now() + Duration::from_millis(CONNECT_TIMEOUT);
