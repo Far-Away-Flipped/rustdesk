@@ -1,7 +1,7 @@
 //! Native state behind the MCP server that runs in the Flutter main window.
 
 use crate::{
-    client::{screenshot::MCP_REQUEST_SEPARATOR, Data, Interface, Key, KEY_MAP},
+    client::{Data, Interface, Key, KEY_MAP},
     flutter_ffi::SessionID,
     input::{
         MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_TYPE_DOWN, MOUSE_TYPE_MASK, MOUSE_TYPE_UP,
@@ -24,6 +24,9 @@ use std::{
 
 // Results nobody collects, e.g. after a timeout, are dropped oldest first.
 const MAX_SCREENSHOTS: usize = 4;
+// A request's sid carries the session UUID and a request UUID, and the peer
+// echoes it.
+const MCP_REQUEST_SEPARATOR: char = '#';
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
