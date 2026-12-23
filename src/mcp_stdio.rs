@@ -71,6 +71,7 @@ pub fn start() -> ResultType<()> {
         };
     }
     *listener = Some((stop, thread));
+    crate::flutter_mcp::set_enabled(true);
     Ok(())
 }
 
@@ -78,6 +79,7 @@ pub fn start() -> ResultType<()> {
 pub fn stop() {
     // Held until the old listener has gone, so a new one cannot start meanwhile.
     let mut listener = LISTENER.lock().unwrap();
+    crate::flutter_mcp::set_enabled(false);
     if let Some((stop, thread)) = listener.take() {
         stop.send(()).ok();
         thread.join().ok();
