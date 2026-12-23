@@ -308,6 +308,27 @@ fn late_answer_latency(latency: i64, published: i64) -> i64 {
     }
 }
 
+/// The rendezvous UDP socket is not connected, so the sender is checked here. Off a proxy (a
+/// proxy takes the TCP path) `server` is the resolved address the requests go to.
+fn is_from_rendezvous_server(from: &TargetAddr, server: &TargetAddr) -> bool {
+    fn ip_port(addr: &TargetAddr) -> Option<(std::net::IpAddr, u16)> {
+        let TargetAddr::Ip(addr) = addr else {
+            return None;
+        };
+        let ip = match addr.ip() {
+            std::net::IpAddr::V6(v6) => v6
+                .to_ipv4_mapped()
+                .map_or(std::net::IpAddr::V6(v6), std::net::IpAddr::V4),
+            ip => ip,
+        };
+        Some((ip, addr.port()))
+    }
+    match ip_port(server) {
+        Some(server) => ip_port(from) == Some(server),
+        None => true,
+    }
+}
+
 #[derive(Clone)]
 pub struct RendezvousMediator {
     addr: TargetAddr<'static>,
@@ -480,7 +501,11 @@ impl RendezvousMediator {
             select! {
                 n = socket.next() => {
                     match n {
-                        Some(Ok((bytes, _))) => {
+                        Some(Ok((bytes, from))) => {
+                            if !is_from_rendezvous_server(&from, &addr) {
+                                hbb_common::throttled_log!(PUNCH_LOG_INTERVAL, warn, "Ignored a datagram from {:?}, not the rendezvous server {:?}", from, addr);
+                                continue;
+                            }
                             if let Ok(msg) = Message::parse_from_bytes(&bytes) {
                                 rz.handle_resp(msg.union, Sink::Framed(&mut socket, &addr), &server, &mut update_latency).await?;
                             } else {
@@ -1807,6 +1832,20 @@ mod tests {
         SHOULD_EXIT, TCP_PUNCHES, UDP_PUNCHES,
     };
     use hbb_common::protobuf::Message as _;
+
+    #[test]
+    fn rendezvous_socket_takes_only_the_servers_datagrams() {
+        let from_server = super::is_from_rendezvous_server;
+        let ip = |s: &str| hbb_common::TargetAddr::Ip(s.parse().unwrap());
+        let server = ip("203.0.113.5:21116");
+        assert!(from_server(&ip("203.0.113.5:21116"), &server));
+        assert!(from_server(&ip("[::ffff:203.0.113.5]:21116"), &server));
+        assert!(!from_server(&ip("203.0.113.5:21117"), &server));
+        assert!(!from_server(&ip("198.51.100.7:21116"), &server));
+        let server = ip("[2001:db8::5]:21116");
+        assert!(from_server(&ip("[2001:db8::5%3]:21116"), &server));
+        assert!(!from_server(&ip("[2001:db8::6]:21116"), &server));
+    }
 
     #[tokio::test]
     async fn manual_restart_interrupts_retry_wait() {
