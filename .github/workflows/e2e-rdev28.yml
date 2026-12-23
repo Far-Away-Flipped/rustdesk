@@ -1,0 +1,35 @@
+# Throwaway: rdev#28 modifier stamping against RustDesk's own click / reset paths.
+name: e2e rdev28 probe
+on:
+  push:
+    branches: [e2e/rdev28-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Build both
+        run: |
+          set -eu
+          git clone -q https://github.com/rustdesk-org/rdev rdev-src
+          git -C rdev-src fetch -q origin pull/28/head
+          git -C rdev-src checkout -q bfb285414f04be94a98063e645c334a9966758ea
+          (cd e2e/probe && cargo build -q 2>/dev/null && cp target/debug/probe ../../probe-base)
+          git -C rdev-src -c user.name=t -c user.email=t@example.invalid merge -q --no-edit 27f9515eef3037494022d57f1c9d436d213fe39b
+          (cd e2e/probe && cargo build -q 2>/dev/null && cp target/debug/probe ../../probe-pr)
+      - run: bash e2e/run.sh
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rdev28-${{ matrix.os }}
+          path: out
+          retention-days: 2
