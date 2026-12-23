@@ -1225,7 +1225,7 @@ impl RendezvousMediator {
             // Awaited rather than spawned so the mapping exists before `PunchHoleSent` goes out;
             // `local_addr` itself is shared, not exclusive - every socket here binds it with the
             // reuse flags `new_socket` sets.
-            // With `enable-controller-first-punch` the poke is left out, not moved behind the
+            // With `allow-controller-first-punch` the poke is left out, not moved behind the
             // wait: an attempt this short that crosses the controller's SYN is dropped before
             // the handshake it started is finished, and the RST or FIN that follows cuts the
             // controller off.
@@ -1603,17 +1603,20 @@ const PUNCH_GRACE: u64 = 3000;
 /// lands inside the one-second window the controller gives a peer that has failed it before.
 const CONTROLLER_FIRST_PUNCH_DELAY: Duration = Duration::from_millis(300);
 
-/// `enable-controller-first-punch`: for a device whose controller sits behind a gateway that
+/// `allow-controller-first-punch`: for a device whose controller sits behind a gateway that
 /// drops a flow pair in both directions once an unsolicited packet has reached it. Our poke and
 /// our first UDP probe are such a packet, and so is any punch that leaves before the controller
 /// has dialled. With it on, nothing goes to the controller for `CONTROLLER_FIRST_PUNCH_DELAY`
 /// after `PunchHoleSent`. The controller dials as soon as hbbs relays that; our first punch
 /// then follows its SYN through the gateway, opens our own NAT, and completes as a
 /// simultaneous open.
+///
+/// The `allow-` prefix is what keeps this off until it is set to `Y`: `option2bool` reads any
+/// other key as on unless it is `N`.
 fn controller_first_punch() -> bool {
     option2bool(
-        OPTION_ENABLE_CONTROLLER_FIRST_PUNCH,
-        &Config::get_option(OPTION_ENABLE_CONTROLLER_FIRST_PUNCH),
+        OPTION_ALLOW_CONTROLLER_FIRST_PUNCH,
+        &Config::get_option(OPTION_ALLOW_CONTROLLER_FIRST_PUNCH),
     )
 }
 
