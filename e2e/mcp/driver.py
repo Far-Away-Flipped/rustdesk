@@ -48,7 +48,7 @@ def config_dir():
     return os.path.expanduser("~/.config/rustdesk")
 
 
-def write_config(ip, key, peer, pwhash):
+def write_config(ip, key, peer, pwhash, mcp=True):
     d = config_dir()
     os.makedirs(os.path.join(d, "peers"), exist_ok=True)
     with open(os.path.join(d, "RustDesk2.toml"), "w") as f:
@@ -58,7 +58,7 @@ def write_config(ip, key, peer, pwhash):
                 f"key = '{key}'\n"
                 "enable-lan-discovery = 'N'\n")
     with open(os.path.join(d, "RustDesk_local.toml"), "w") as f:
-        f.write("[options]\nallow-mcp-server = 'Y'\n")
+        f.write("[options]\nallow-mcp-server = 'Y'\n" if mcp else "")
     # The peer's saved password, as "remember password" stores it: sha256(password + salt). The
     # main window deletes a peer file without a platform, as never connected.
     with open(os.path.join(d, "peers", f"{peer}.toml"), "w") as f:
@@ -279,7 +279,7 @@ def click(x, y, shot_width):
     q.CGMainDisplayID.restype = ctypes.c_uint32
     q.CGDisplayBounds.restype = R
     q.CGDisplayBounds.argtypes = [ctypes.c_uint32]
-    scale = shot_width / q.CGDisplayBounds(q.CGMainDisplayID()).s.w
+    scale = shot_width / q.CGDisplayBounds(q.CGMainDisplayID()).s.w if shot_width else 1
     q.CGEventCreateMouseEvent.restype = ctypes.c_void_p
     q.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, P, ctypes.c_uint32]
     q.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
@@ -350,6 +350,140 @@ def press(keys, gui):
             u.keybd_event(0x10, 0x2A, 2, 0)
         time.sleep(0.4)
     return f"windows {len(wins)}"
+
+
+def rd_windows():
+    """Windows only: the visible windows of every rustdesk.exe, as {hwnd: (left, top, right, bottom)}."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    _, out = run(["tasklist", "/FI", "IMAGENAME eq rustdesk.exe", "/FO", "CSV", "/NH"])
+    pids = set()
+    for line in out.splitlines():
+        parts = line.split('","')
+        if len(parts) > 1 and parts[1].isdigit():
+            pids.add(int(parts[1]))
+    wins = {}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cb(hwnd, _):
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and u.IsWindowVisible(hwnd):
+            r = wintypes.RECT()
+            u.GetWindowRect(hwnd, ctypes.byref(r))
+            if r.right - r.left > 300 and r.bottom - r.top > 200:
+                wins[hwnd] = (r.left, r.top, r.right, r.bottom)
+        return True
+
+    u.EnumWindows(cb, 0)
+    return wins
+
+
+def click_session_window(before):
+    """Clicks in the middle of the session window that opened since `before`, as the user would to
+    type into it."""
+    if LINUX:
+        return click(640, 430, None)
+    import ctypes
+    if WIN:
+        u = ctypes.windll.user32
+        wins = rd_windows()
+        fresh = [h for h in wins if h not in before] or list(wins)
+        if not fresh:
+            return "no window"
+        hwnd = max(fresh, key=lambda h: (wins[h][2] - wins[h][0]) * (wins[h][3] - wins[h][1]))
+        u.keybd_event(0x12, 0x38, 0, 0)  # Alt lets SetForegroundWindow through.
+        u.keybd_event(0x12, 0x38, 2, 0)
+        u.SetForegroundWindow(hwnd)
+        time.sleep(1)
+        l, t, r, b = wins[hwnd]
+        return f"{click((l + r) // 2, (t + b) // 2, None)} in {len(fresh)} new of {len(wins)}, {r - l}x{b - t}"
+    import re
+    run(["osascript", "-e", 'tell application "System Events" to set frontmost of '
+         '(first application process whose name is "RustDesk") to true'])
+    time.sleep(1)
+    code, out = run(["osascript", "-e", 'tell application "System Events" to tell (first application '
+                     'process whose name is "RustDesk") to get {position, size} of front window'])
+    n = [int(v) for v in re.findall(r"-?\d+", out)] if code == 0 else []
+    if len(n) == 4:
+        return f"{click(n[0] + n[2] // 2, n[1] + n[3] // 2, None)} in front window {n[2]}x{n[3]}"
+    q = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+
+    class R(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double), ("w", ctypes.c_double), ("h", ctypes.c_double)]
+
+    q.CGMainDisplayID.restype = ctypes.c_uint32
+    q.CGDisplayBounds.restype = R
+    q.CGDisplayBounds.argtypes = [ctypes.c_uint32]
+    d = q.CGDisplayBounds(q.CGMainDisplayID())
+    return f"{click(int(d.w // 2), int(d.h // 2), None)} at the screen centre ({out.strip()[:80]})"
+
+
+def type_user(text):
+    """Types lower-case letters, digits and spaces as the user, into the window that has the keys."""
+    if LINUX:
+        run(["xdotool", "type", "--delay", "90", text])
+        return
+    import ctypes
+    if WIN:
+        u = ctypes.windll.user32
+        for ch in text:
+            vk = u.VkKeyScanW(ord(ch)) & 0xFF
+            sc = u.MapVirtualKeyW(vk, 0)
+            u.keybd_event(vk, sc, 0, 0)
+            time.sleep(0.04)
+            u.keybd_event(vk, sc, 2, 0)
+            time.sleep(0.09)
+        return
+    codes = {"a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11,
+             "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21,
+             "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35,
+             "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, " ": 49}
+    q = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+    q.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    q.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+    q.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    q.CFRelease.argtypes = [ctypes.c_void_p]
+    for ch in text:
+        for down in (True, False):
+            ev = q.CGEventCreateKeyboardEvent(None, codes[ch], down)
+            q.CGEventPost(0, ev)
+            q.CFRelease(ev)
+            time.sleep(0.05)
+        time.sleep(0.06)
+
+
+def server_off(gui, mcp, peer):
+    """With the server off: `--mcp` finds nothing to talk to, and a session the user opens takes the
+    user's click and keys. The typed line is looked up on the peer afterwards."""
+    ok, detail = gui.start()
+    step("server off: start GUI", ok, detail)
+    time.sleep(25)
+    r = mcp.call("ping", None, 20)
+    step("server off: --mcp gets the error for a server that is off",
+         r is not None and "error" in r and "result" not in r
+         and "turned off" in r["error"].get("message", ""), json.dumps(r)[:200])
+    desktop_shot("off-1-main")
+    before = rd_windows() if WIN else None
+    sess = subprocess.Popen([gui.exe, "--connect", peer], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    time.sleep(30)
+    desktop_shot("off-2-session")
+    how = click_session_window(before)
+    time.sleep(2)
+    text = f"off {OS} {os.environ.get('GITHUB_RUN_ID', 'local')} {int(time.time()) % 100000}"
+    type_user(text)
+    time.sleep(3)
+    desktop_shot("off-3-typed")
+    step("server off: the user clicked and typed into a session", True, f"{text!r} ({how})")
+    r = mcp.call("ping", None, 20)
+    step("server off: still no MCP with a session open", r is not None and "error" in r, json.dumps(r)[:160])
+    try:
+        sess.kill()
+    except OSError:
+        pass
+    step("server off: stop GUI", gui.stop(), "")
 
 
 # ---------------------------------------------------------------- scenario
@@ -431,7 +565,7 @@ def approve_connect(mcp, gui, peer, tag, ask=None):
 
 
 def scenario(args, ip, key, peer, pwhash):
-    write_config(ip, key, peer, pwhash)
+    write_config(ip, key, peer, pwhash, mcp=False)
     gui = Gui(args.app)
     exe = gui.exe
     mcp = Mcp(exe)
@@ -441,6 +575,12 @@ def scenario(args, ip, key, peer, pwhash):
     step("request before RustDesk runs gets an error", r is not None and "error" in r and
          "not running" in r["error"].get("message", ""), json.dumps(r)[:200])
 
+    try:
+        server_off(gui, mcp, peer)
+    except Exception as e:  # noqa: BLE001
+        step("server off: scenario ran", False, repr(e))
+        gui.stop()
+    write_config(ip, key, peer, pwhash)
     ok, detail = gui.start()
     step("start GUI", ok, detail)
     t0 = time.time()
