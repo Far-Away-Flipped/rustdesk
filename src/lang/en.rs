@@ -296,5 +296,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wayland-drm-tip", "For unattended access on Wayland, try DRM screen capture, or use X11 if it does not work."),
         ("login-wayland-drm-tip", "To access the Wayland login screen, try DRM screen capture or switch it to X11."),
         ("unicode-input-tip", "Capture Unicode text sent by tools such as KeePassXC Auto-Type. Requires input source 1."),
+        ("allow-controller-first-punch-tip", "Turn this on for a device that is controlled from a network whose router drops packets it did not ask for. Connections from there otherwise fall back to a relay. With this on, the device sends nothing to the controlling side until that side has started the connection."),
     ].iter().cloned().collect();
 }

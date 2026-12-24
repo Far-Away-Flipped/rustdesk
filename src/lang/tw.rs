@@ -834,5 +834,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "啟用 Unicode 輸入"),
         ("unicode-input-tip", "擷取 KeePassXC 自動輸入等工具傳送的 Unicode 文字。需要使用輸入來源 1。"),
         ("Remote terminal access requires an active desktop session", "若要存取遠端終端機，必須有作用中的桌面工作階段"),
+        ("Allow the controller to punch first", "允許主控端先打洞"),
+        ("allow-controller-first-punch-tip", "當主控端所在網路的路由器會丟棄「不請自來」的封包時，在這台被控裝置上開啟；否則從那裡連過來會退回中繼。開啟後，本裝置先不發任何封包，等主控端發起連線後再跟上。"),
     ].iter().cloned().collect();
 }

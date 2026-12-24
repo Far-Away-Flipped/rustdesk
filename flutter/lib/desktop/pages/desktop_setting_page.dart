@@ -624,6 +624,14 @@ class _GeneralState extends State<_General> {
           isServer: false,
         ),
       ],
+      if (!isWeb && !outgoingOnly)
+        _OptionCheckBox(
+          context,
+          'Allow the controller to punch first',
+          kOptionAllowControllerFirstPunch,
+          trailing: const InfoTooltipIcon(
+              tipKey: 'allow-controller-first-punch-tip'),
+        ),
       if (!incomingOnly) ...webrtcOptions(context),
       if (!isWeb && !incomingOnly)
         Tooltip(
