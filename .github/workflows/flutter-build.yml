@@ -1232,9 +1232,11 @@ jobs:
       - name: Sign the unsigned app without the hardened runtime
         if: env.UPLOAD_ARTIFACT == 'true' && env.MACOS_P12_BASE64 == null
         run: |
-          # Xcode signs with "-" and the hardened runtime, which turns on library validation: an ad
-          # hoc process then refuses the ad hoc Flutter frameworks and aborts at launch.
-          codesign --force --deep --sign - --preserve-metadata=identifier,entitlements ./flutter/build/macos/Build/Products/Release/RustDesk.app
+          # Xcode signs with "-" and the hardened runtime. On macOS 26.1 such a process aborts at
+          # launch on the ad hoc Flutter frameworks (dyld: "different Team IDs"); 26.7.3 starts it.
+          # Without the hardened runtime and without entitlements nothing asks for library validation,
+          # and neither is of use to a signature without a team.
+          codesign --force --deep --sign - --preserve-metadata=identifier ./flutter/build/macos/Build/Products/Release/RustDesk.app
           codesign --verify --deep --strict ./flutter/build/macos/Build/Products/Release/RustDesk.app
 
       - name: create unsigned dmg
