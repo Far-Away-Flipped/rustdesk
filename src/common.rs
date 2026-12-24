@@ -1182,10 +1182,18 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     Ok(())
 }
 
+/// Whether this build asks the official update service. It does not: an official release would be
+/// a program without this branch's changes, and that request is the client's one contact with
+/// rustdesk.com. Every check, the start-up one and the updater's, ends here.
+const OFFICIAL_UPDATE_CHECK: bool = false;
+
 // No need to check `danger_accept_invalid_cert` for now.
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if !OFFICIAL_UPDATE_CHECK {
+        return Ok(());
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -1317,7 +1325,8 @@ fn get_api_server_(api: String, custom: String) -> String {
             return format!("http://{}", s);
         }
     }
-    "https://admin.rustdesk.com".to_owned()
+    // No default here: with no server of its own this build has no API server, not the official one.
+    "".to_owned()
 }
 
 #[inline]
@@ -2516,12 +2525,6 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
-    // This build leaves the start-up update check off until the user switches it on. The check is
-    // the client's one request to the official update service, and its default is on.
-    config::DEFAULT_LOCAL_SETTINGS
-        .write()
-        .unwrap()
-        .insert(keys::OPTION_ENABLE_CHECK_UPDATE.to_owned(), "N".to_owned());
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
