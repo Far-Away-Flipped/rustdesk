@@ -193,6 +193,9 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     hbb_common::init_log(false, &log_name);
 
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::reset_permissions_of_previous_build();
+
     // linux uni (url) go here.
     #[cfg(all(target_os = "linux", feature = "flutter"))]
     if args.len() > 0 && args[0].starts_with(&crate::get_uri_prefix()) {

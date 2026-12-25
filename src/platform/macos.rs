@@ -26,7 +26,7 @@ use core_graphics::{
 };
 use hbb_common::{
     anyhow::anyhow,
-    bail, log,
+    bail, config::LocalConfig, log,
     sysinfo::{Pid, Process, ProcessRefreshKind, System},
 };
 use base::message_proto::{DisplayInfo, Resolution};
@@ -2160,6 +2160,134 @@ pub(crate) fn get_bundle_id() -> Option<String> {
             .to_string_lossy()
             .to_string();
         Some(bundle_id_str)
+    }
+}
+
+const BUILD_SIGNATURE_OF_LAST_START: &str = "macos-build-signature";
+
+/// macOS keeps Screen Recording, Accessibility and Input Monitoring per signature, and a build
+/// signed with "-" is a different signature every time. With the entry of the build before still in
+/// place the switches in System Settings turn themselves off again, so the permissions of this
+/// bundle are removed once, when a build starts that is not the one that ran last.
+pub fn reset_permissions_of_previous_build() {
+    if is_root() {
+        return;
+    }
+    let Some(signature) = own_signature() else {
+        return;
+    };
+    let previous = LocalConfig::get_option(BUILD_SIGNATURE_OF_LAST_START);
+    if is_another_build(&previous, &signature) {
+        log::info!("this build is signed {signature}, not like the one that ran last; the privacy permissions of the build before are in its way");
+        // Written down even when tccutil failed: a later attempt could take away permissions
+        // granted to this build in the meantime. Without a bundle id nothing was tried, so the
+        // next process of this build tries again.
+        if remove_privacy_permissions() {
+            LocalConfig::set_option(BUILD_SIGNATURE_OF_LAST_START.to_owned(), signature);
+        }
+    }
+}
+
+/// Removes them with tccutil, which needs the bundle id; says whether it got that far.
+fn remove_privacy_permissions() -> bool {
+    let Some(bundle_id) = get_bundle_id() else {
+        log::warn!("the privacy permissions were not removed: there is no bundle id");
+        return false;
+    };
+    match std::process::Command::new("/usr/bin/tccutil")
+        .args(["reset", "All"])
+        .arg(&bundle_id)
+        .output()
+    {
+        Ok(output) if output.status.success() => log::info!(
+            "the privacy permissions of {bundle_id} were removed; they have to be granted again"
+        ),
+        Ok(output) => log::warn!(
+            "the privacy permissions of {bundle_id} were not removed: tccutil ended with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+        Err(e) => log::error!("the privacy permissions of {bundle_id} were not removed: {e}"),
+    }
+    true
+}
+
+fn own_signature() -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/codesign")
+        .args(["-dvvv"])
+        .arg(std::env::current_exe().ok()?)
+        .output()
+        .ok()?;
+    signature_of_build(&String::from_utf8_lossy(&output.stderr))
+}
+
+/// What `codesign -d` prints about a build, reduced to what its privacy permissions are tied to.
+fn signature_of_build(codesign_output: &str) -> Option<String> {
+    let field = |name: &str| {
+        codesign_output
+            .lines()
+            .find_map(|line| line.strip_prefix(name).map(str::trim))
+    };
+    if let Some(team) = field("TeamIdentifier=").filter(|team| *team != "not set") {
+        return Some(format!("team:{team}"));
+    }
+    let authorities: Vec<&str> = codesign_output
+        .lines()
+        .filter_map(|line| line.strip_prefix("Authority="))
+        .collect();
+    if !authorities.is_empty() {
+        return Some(format!("certificate:{}", authorities.join(", ")));
+    }
+    field("CDHash=").map(|hash| format!("adhoc:{hash}"))
+}
+
+/// A build with a team or with a certificate of its own has the same signature as the build before
+/// it, so it is left alone also when no build was written down yet.
+fn is_another_build(previous: &str, signature: &str) -> bool {
+    previous != signature && (!previous.is_empty() || signature.starts_with("adhoc:"))
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::{is_another_build, signature_of_build};
+
+    const CODE_HASH_OF_THE_BUILD_BEFORE: &str = "fab48892503cd9e342844594190f1ac8cabc9bdf";
+    const CODE_HASH_OF_THIS_BUILD: &str = "109a8baa869bed71176df97d71ee898aca6c688c";
+
+    fn signatures_of_two_builds(codesign_output: &str) -> (String, String) {
+        let signature = |code_hash| {
+            signature_of_build(&format!("{codesign_output}CDHash={code_hash}\n")).unwrap()
+        };
+        (
+            signature(CODE_HASH_OF_THE_BUILD_BEFORE),
+            signature(CODE_HASH_OF_THIS_BUILD),
+        )
+    }
+
+    #[test]
+    fn a_build_signed_with_a_dash_is_not_the_build_before() {
+        let (before, now) = signatures_of_two_builds(
+            "Executable=/Applications/RustDesk.app/Contents/MacOS/RustDesk\nIdentifier=com.carriez.rustdesk\nCodeDirectory v=20500 size=629 flags=0x2(adhoc) hashes=9+7 location=embedded\nSignature=adhoc\nTeamIdentifier=not set\n",
+        );
+        assert!(is_another_build(&before, &now));
+        assert!(is_another_build("", &now));
+        assert!(!is_another_build(&now, &now));
+    }
+
+    #[test]
+    fn a_build_with_a_team_is_the_build_before() {
+        let (before, now) = signatures_of_two_builds(
+            "Authority=Developer ID Application: Example Ltd (ABCDE12345)\nAuthority=Developer ID Certification Authority\nTeamIdentifier=ABCDE12345\n",
+        );
+        assert!(!is_another_build(&before, &now));
+        assert!(!is_another_build("", &now));
+    }
+
+    #[test]
+    fn a_build_signed_with_a_certificate_of_its_own_is_the_build_before() {
+        let (before, now) =
+            signatures_of_two_builds("Authority=RustDesk Self Build\nTeamIdentifier=not set\n");
+        assert!(!is_another_build(&before, &now));
     }
 }
 
